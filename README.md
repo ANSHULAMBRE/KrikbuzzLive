@@ -4,6 +4,15 @@ An AI-powered, real-time cricket match centre featuring live scores, ball-by-bal
 
 Built for the AccioJob AI Open Round 2 Challenge.
 
+## 🚀 Live Demo
+
+- **Live Application:** [Krikbuzz Live](https://krikbuzzlive-anshul.onrender.com)
+- **Backend API:** [Krikbuzz API](https://krikbuzzlive-backend-flks.onrender.com)
+- **API Health Check:** [Health Status](https://krikbuzzlive-backend-flks.onrender.com/api/health)
+
+> The application is hosted on Render's free tier.
+> The backend may take up to a minute to wake up after inactivity.
+
 ## 📌 Project Overview
 
 Krikbuzz Live delivers an interactive cricket viewing experience using real-time WebSocket communication, persistent database storage and artificial intelligence.
@@ -292,7 +301,7 @@ broadcast to other users.
 ## 🧪 Testing
 
 The following functionality has been manually tested
-during local development:
+during development and production verification:
 
 - Live scoreboard updates
 - WebSocket connectivity
@@ -303,7 +312,6 @@ during local development:
 - AI commentary generation
 - Chat moderation
 - Controlled disconnection and missed-ball recovery
-- Mobile viewport responsiveness
 
 ## ⚠️ Known Limitations
 
@@ -319,6 +327,9 @@ during local development:
   yet been load tested.
 - The current simulator is designed for a
   single backend instance.
+- Render's free hosting tier may sleep during
+  inactivity, so uninterrupted 24/7 match simulation
+  is not guaranteed.
 
 ## 🔮 Future Enhancements
 
@@ -333,10 +344,19 @@ during local development:
 
 ## 🌐 Deployment
 
-Local development is functional.
+Krikbuzz Live is publicly deployed using Render.
 
-Public frontend and backend deployment links will
-be added after deployment and verification.
+| Component | Hosting Platform |
+|-----------|------------------|
+| Frontend | Render Static Site |
+| Backend | Render Web Service |
+| Database | MongoDB Atlas |
+| AI Services | Groq API |
+
+The deployed application has been manually tested
+for its major functional features, including live
+score updates, authentication, predictions,
+AI services, chat moderation and connection recovery.
 
 ## 👨‍💻 Developer
 
