@@ -358,6 +358,64 @@ for its major functional features, including live
 score updates, authentication, predictions,
 AI services, chat moderation and connection recovery.
 
+## 🔑 Demo Account
+
+Evaluators can use the following dedicated test account:
+
+- Email: demo@krikbuzzlive.example
+- Password: KrikbuzzDemo@2026
+
+New users can also register directly through the application.
+
+## 📊 Feature Implementation Status
+
+| Feature | Status |
+|---|---|
+| Live scoreboard | Implemented and tested |
+| Automated ball simulator | Implemented and tested |
+| WebSocket updates | Implemented and tested |
+| User registration and login | Implemented and tested |
+| JWT authentication | Implemented |
+| Next-ball predictions | Implemented and tested |
+| Automatic prediction settlement | Implemented and tested |
+| Live leaderboard | Implemented and tested |
+| Prediction history | Implemented |
+| AI commentary | Implemented and tested |
+| AI match assistant | Implemented and tested |
+| Fan chat | Implemented and tested |
+| AI chat moderation | Implemented and tested |
+| Missed-ball recovery | Implemented and manually tested |
+| MongoDB persistence | Implemented |
+| Public deployment | Completed |
+| Mobile responsiveness | Requires further verification |
+| Large-scale load testing | Not performed |
+| Uninterrupted 24/7 hosting | Not guaranteed on free tier |
+
+## 🤖 AI Usage Log
+
+AI development assistance was used transparently
+during the development of Krikbuzz Live.
+
+| AI Tool | Purpose |
+|---|---|
+| ChatGPT | Project planning and architecture guidance |
+| ChatGPT | Frontend and backend code generation |
+| ChatGPT | Database model and API implementation assistance |
+| ChatGPT | Debugging and error resolution |
+| ChatGPT | Deployment configuration guidance |
+| ChatGPT | Testing guidance and documentation |
+| Groq GPT-OSS 20B | Runtime AI cricket commentary |
+| Groq GPT-OSS 20B | Runtime match question answering |
+| Groq GPT-OSS 20B | Runtime fan chat moderation |
+
+The developer used AI assistance while implementing,
+configuring, integrating, deploying and manually
+testing the application.
+
+AI-generated suggestions were incorporated into the
+project during development. Further code review and
+testing are required for production-scale reliability.
+
 ## 👨‍💻 Developer
 
 **Anshul Santosh Ambre**
