@@ -5,16 +5,31 @@ const User = require("../models/User");
 
 const router = express.Router();
 
+// Generate JWT token
 function generateToken(userId) {
     return jwt.sign(
         { userId },
         process.env.JWT_SECRET,
-        { expiresIn: "7d" }
+        {
+            expiresIn: "7d",
+            algorithm: "HS256"
+        }
     );
 }
 
-// Register user
-router.post("/register", async (req, res) => {
+// Safe user response
+function getUserResponse(user) {
+    return {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role || "fan",
+        points: user.points
+    };
+}
+
+// Register or sign up
+router.post(["/register", "/signup"], async (req, res) => {
     try {
         const { name, email, password } = req.body;
 
@@ -36,13 +51,17 @@ router.post("/register", async (req, res) => {
             });
         }
 
-        if (password.length < 8 || Buffer.byteLength(password) > 72) {
+        if (
+            password.length < 8 ||
+            Buffer.byteLength(password) > 72
+        ) {
             return res.status(400).json({
                 message: "Password must be at least 8 characters and at most 72 bytes"
             });
         }
 
-        const normalizedEmail = email.trim().toLowerCase();
+        const normalizedEmail =
+            email.trim().toLowerCase();
 
         const existingUser = await User.findOne({
             email: normalizedEmail
@@ -54,33 +73,36 @@ router.post("/register", async (req, res) => {
             });
         }
 
-        const hashedPassword = await bcrypt.hash(password, 12);
+        const hashedPassword =
+            await bcrypt.hash(password, 12);
 
+        // Public registration always creates a fan.
+        // Client-supplied roles are ignored.
         const user = await User.create({
             name: name.trim(),
             email: normalizedEmail,
-            password: hashedPassword
+            password: hashedPassword,
+            role: "fan"
         });
 
         res.status(201).json({
             message: "Registration successful",
             token: generateToken(user._id),
-            user: {
-                id: user._id,
-                name: user.name,
-                email: user.email,
-                points: user.points
-            }
+            user: getUserResponse(user)
         });
 
     } catch (error) {
+
         if (error.code === 11000) {
             return res.status(409).json({
                 message: "Email already registered"
             });
         }
 
-        console.error("Registration failed:", error.message);
+        console.error(
+            "Registration failed:",
+            error.message
+        );
 
         res.status(500).json({
             message: "Registration failed"
@@ -108,7 +130,10 @@ router.post("/login", async (req, res) => {
             email: email.trim().toLowerCase()
         }).select("+password");
 
-        if (!user || Buffer.byteLength(password) > 72) {
+        if (
+            !user ||
+            Buffer.byteLength(password) > 72
+        ) {
             return res.status(401).json({
                 message: "Invalid email or password"
             });
@@ -128,16 +153,15 @@ router.post("/login", async (req, res) => {
         res.json({
             message: "Login successful",
             token: generateToken(user._id),
-            user: {
-                id: user._id,
-                name: user.name,
-                email: user.email,
-                points: user.points
-            }
+            user: getUserResponse(user)
         });
 
     } catch (error) {
-        console.error("Login failed:", error.message);
+
+        console.error(
+            "Login failed:",
+            error.message
+        );
 
         res.status(500).json({
             message: "Login failed"

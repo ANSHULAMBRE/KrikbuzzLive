@@ -1,4 +1,23 @@
 const {
+    createPlayerState,
+    getBowler,
+    updatePlayerState
+} = require("./services/playerService");
+
+const {
+    broadcastBall
+} = require("./services/websocketService");
+
+const {
+    settleOverPredictions,
+    recoverOverPredictions
+} = require("./services/overPredictionService");
+
+const {
+    withPredictionLock
+} = require("./services/predictionLock");
+
+const {
     settlePredictions,
     recoverPendingPredictions
 } = require("./services/predictionService");
@@ -25,6 +44,8 @@ let match = {
 let eventId = 0;
 let inningsId = 1;
 let isProcessing = false;
+let playerState = createPlayerState();
+let playerTrackingEnabled = true;
 
 // AI request controls
 let isAIProcessing = false;
@@ -33,24 +54,30 @@ let lastAIRequest = 0;
 const AI_INTERVAL = 60000;
 
 function getMatch() {
-    return match;
-}
-
-function getNextBallInfo() {
-    const isCompleted =
-        match.wickets >= 10 ||
-        match.balls >= 120 ||
-        match.runs >= match.target;
 
     return {
-        matchId: match.id,
-        inningsId: isCompleted ? inningsId + 1 : inningsId,
-        ballId: eventId + 1,
-        acceptingPredictions: !isProcessing
+        ...match,
+
+        inningsId: inningsId,
+
+        runRate: match.balls > 0
+            ? Number(
+                ((match.runs * 6) / match.balls).toFixed(2)
+            )
+            : 0,
+
+        striker: playerTrackingEnabled
+            ? playerState.striker
+            : null,
+
+        nonStriker: playerTrackingEnabled
+            ? playerState.nonStriker
+            : null
     };
 }
 
 function resetMatch() {
+
     inningsId++;
 
     match.runs = 0;
@@ -59,6 +86,9 @@ function resetMatch() {
     match.overs = "0.0";
     match.status = "Live";
     match.commentary = [];
+
+    playerState = createPlayerState();
+    playerTrackingEnabled = true;
 }
 
 async function restoreMatch() {
@@ -85,6 +115,32 @@ async function restoreMatch() {
     match.wickets = wickets;
     match.balls = completedOvers * 6 + remainingBalls;
     match.overs = lastBall.over;
+    // Restore player state from the last saved delivery
+if (
+    lastBall.batsman &&
+    lastBall.nonStrikerAfter &&
+    Number.isInteger(lastBall.nextBatsmanIndex)
+) {
+
+    playerState = {
+        striker: lastBall.strikerAfter,
+        nonStriker: lastBall.nonStrikerAfter,
+        nextBatsmanIndex: lastBall.nextBatsmanIndex
+    };
+
+    playerTrackingEnabled = true;
+
+    console.log("Player state restored successfully");
+
+} else {
+
+    playerState = createPlayerState();
+    playerTrackingEnabled = false;
+
+    console.log(
+        "Historical innings detected. Player tracking will begin from the next innings."
+    );
+}
 
     if (match.runs >= match.target) {
         match.status = "India wins!";
@@ -104,14 +160,23 @@ async function restoreMatch() {
         .lean();
 
     match.commentary = previousBalls.map(ball => ({
-        id: ball.ballId,
-        inningsId: ball.inningsId,
-        over: ball.over,
-        outcome: ball.outcome,
-        commentary: ball.commentary,
-        score: ball.score,
-        timestamp: ball.timestamp
-    }));
+
+    id: ball.ballId,
+    matchId: ball.matchId,
+    inningsId: ball.inningsId,
+    over: ball.over,
+    outcome: ball.outcome,
+
+    batsman: ball.batsman,
+    bowler: ball.bowler,
+    runs: ball.runs,
+    isWicket: ball.isWicket,
+    isLegalBall: ball.isLegalBall,
+
+    commentary: ball.commentary,
+    score: ball.score,
+    timestamp: ball.timestamp
+}));
 
     console.log("Previous match restored successfully");
     console.log("Restored score:", lastBall.score);
@@ -119,6 +184,7 @@ async function restoreMatch() {
 }
 
 function generateBall() {
+
     if (
         match.wickets >= 10 ||
         match.balls >= 120 ||
@@ -127,49 +193,98 @@ function generateBall() {
         resetMatch();
     }
 
+    const batsman = playerTrackingEnabled
+        ? playerState.striker
+        : null;
+
+    const bowler = getBowler(match.balls);
+
     const outcomes = [0, 0, 1, 1, 2, 3, 4, 6, "W"];
 
     const outcome =
         outcomes[Math.floor(Math.random() * outcomes.length)];
 
+    const isWicket = outcome === "W";
+    const runs = isWicket ? 0 : Number(outcome);
+
     match.balls++;
 
     let message;
 
-    if (outcome === "W") {
-        match.wickets++;
-        message = "WICKET! Another batter departs.";
-    } else {
-        match.runs += outcome;
+    if (isWicket) {
 
-        if (outcome === 6) {
-            message = "SIX! Massive hit over the boundary!";
-        } else if (outcome === 4) {
-            message = "FOUR! Beautiful boundary!";
-        } else if (outcome === 0) {
-            message = "Dot ball. Excellent bowling.";
+        match.wickets++;
+
+        message = batsman
+            ? `WICKET! ${batsman} is dismissed.`
+            : "WICKET! Another batter departs.";
+
+    } else {
+
+        match.runs += runs;
+
+        const batter = batsman || "The batter";
+
+        if (runs === 6) {
+            message = `SIX! ${batter} clears the boundary!`;
+        } else if (runs === 4) {
+            message = `FOUR! Beautiful boundary from ${batter}.`;
+        } else if (runs === 0) {
+            message = `Dot ball. Excellent bowling from ${bowler}.`;
         } else {
-            message = `${outcome} run(s) scored.`;
+            message = `${batter} scores ${runs} run(s).`;
         }
     }
 
     match.overs =
         `${Math.floor(match.balls / 6)}.${match.balls % 6}`;
 
+    if (playerTrackingEnabled) {
+
+        updatePlayerState(
+            playerState,
+            outcome,
+            match.balls
+        );
+    }
+
     if (match.runs >= match.target) {
+
         match.status = "India wins!";
+
     } else if (
         match.wickets >= 10 ||
         match.balls >= 120
     ) {
+
         match.status = "Innings completed";
     }
 
     const ball = {
         id: ++eventId,
+        matchId: match.id,
         inningsId: inningsId,
         over: match.overs,
         outcome: outcome,
+
+        batsman: batsman,
+        bowler: bowler,
+        runs: runs,
+        isWicket: isWicket,
+        isLegalBall: true,
+
+        strikerAfter: playerTrackingEnabled
+            ? playerState.striker
+            : null,
+
+        nonStrikerAfter: playerTrackingEnabled
+            ? playerState.nonStriker
+            : null,
+
+        nextBatsmanIndex: playerTrackingEnabled
+            ? playerState.nextBatsmanIndex
+            : null,
+
         commentary: message,
         score: `${match.runs}/${match.wickets}`,
         timestamp: new Date().toISOString()
@@ -185,12 +300,25 @@ function generateBall() {
 }
 
 async function saveBall(ball) {
+
     await Ball.create({
+
         matchId: match.id,
         ballId: ball.id,
         inningsId: ball.inningsId,
         over: ball.over,
         outcome: ball.outcome,
+
+        batsman: ball.batsman,
+        bowler: ball.bowler,
+        runs: ball.runs,
+        isWicket: ball.isWicket,
+        isLegalBall: ball.isLegalBall,
+
+        strikerAfter: ball.strikerAfter,
+        nonStrikerAfter: ball.nonStrikerAfter,
+        nextBatsmanIndex: ball.nextBatsmanIndex,
+
         commentary: ball.commentary,
         score: ball.score,
         timestamp: ball.timestamp
@@ -278,86 +406,245 @@ async function enhanceCommentary(io, ball, matchSnapshot) {
     }
 }
 
+let simulationScheduled = false;
+
+// Shared simulator for automatic and admin-triggered balls
+async function simulateBall(io) {
+
+    if (simulationScheduled) {
+        return null;
+    }
+
+    simulationScheduled = true;
+
+    try {
+
+        return await withPredictionLock(async () => {
+
+            isProcessing = true;
+
+            const previousMatch = structuredClone(match);
+            const previousEventId = eventId;
+            const previousInningsId = inningsId;
+
+            const previousPlayerState =
+                structuredClone(playerState);
+
+            const previousPlayerTrackingEnabled =
+                playerTrackingEnabled;
+
+            let ball;
+
+            try {
+
+                ball = generateBall();
+
+                await saveBall(ball);
+
+            } catch (error) {
+
+                match = previousMatch;
+                eventId = previousEventId;
+                inningsId = previousInningsId;
+
+                playerState = previousPlayerState;
+
+                playerTrackingEnabled =
+                    previousPlayerTrackingEnabled;
+
+                isProcessing = false;
+
+                throw error;
+            }
+
+            try {
+
+                io.emit("ball-update", {
+                    ball,
+                    match: getMatch()
+                });
+
+                broadcastBall(ball);
+
+                console.log(
+                    `${ball.over} | ${ball.score} | ${ball.commentary}`
+                );
+
+                // Non-blocking AI commentary
+                void enhanceCommentary(
+                    io,
+                    structuredClone(ball),
+                    structuredClone(match)
+                );
+
+                // Existing ball predictions
+                try {
+
+                    await settlePredictions(ball);
+
+                } catch (error) {
+
+                    console.error(
+                        "Ball prediction settlement failed:",
+                        error.message
+                    );
+                }
+
+                // Over predictions
+                try {
+
+                    const [
+                        completedOvers,
+                        remainingBalls
+                    ] = ball.over.split(".").map(Number);
+
+                    if (
+                        remainingBalls === 0 &&
+                        completedOvers > 0
+                    ) {
+
+                        await settleOverPredictions(
+                            "demo",
+                            ball.inningsId,
+                            completedOvers
+                        );
+                    }
+
+                    if (ball.over === "0.1") {
+
+                        await recoverOverPredictions();
+                    }
+
+                } catch (error) {
+
+                    console.error(
+                        "Over prediction settlement failed:",
+                        error.message
+                    );
+                }
+
+                io.emit("leaderboard-update");
+
+                return ball;
+
+            } finally {
+
+                isProcessing = false;
+            }
+        });
+
+    } finally {
+
+        simulationScheduled = false;
+    }
+}
+
 async function startSimulator(io) {
+
     await restoreMatch();
     await recoverPendingPredictions();
+    await recoverOverPredictions();
 
     console.log("Live cricket simulator started");
 
     io.emit("match-state", getMatch());
 
-    setInterval(async () => {
-        if (isProcessing) {
-            return;
-        }
+    setInterval(() => {
 
-        isProcessing = true;
-
-        const previousMatch = structuredClone(match);
-        const previousEventId = eventId;
-        const previousInningsId = inningsId;
-
-        let ball;
-
-        try {
-            ball = generateBall();
-
-            await saveBall(ball);
-
-        } catch (error) {
-            match = previousMatch;
-            eventId = previousEventId;
-            inningsId = previousInningsId;
+        void simulateBall(io).catch(error => {
 
             console.error(
-                "Ball processing failed:",
+                "Simulator error:",
                 error.message
             );
-
-            isProcessing = false;
-            return;
-        }
-
-        try {
-            // Broadcast score immediately
-            io.emit("ball-update", {
-                ball: ball,
-                match: getMatch()
-            });
-
-            console.log(
-                `${ball.over} | ${ball.score} | ${ball.commentary} | Saved to DB`
-            );
-
-            // AI commentary runs in the background
-            void enhanceCommentary(
-                io,
-                structuredClone(ball),
-                structuredClone(match)
-            );
-
-            // Settle predictions
-            try {
-                await settlePredictions(ball);
-
-                io.emit("leaderboard-update");
-
-            } catch (error) {
-                console.error(
-                    "Prediction settlement failed:",
-                    error.message
-                );
-            }
-
-        } finally {
-            isProcessing = false;
-        }
+        });
 
     }, 3000);
+}
+
+function getNextOverInfo() {
+
+    const isCompleted =
+        match.wickets >= 10 ||
+        match.balls >= 120 ||
+        match.runs >= match.target;
+
+    const nextOver =
+        Math.ceil(match.balls / 6) + 1;
+
+    const nextInnings =
+        isCompleted || nextOver > 20;
+
+    return {
+        matchId: match.id,
+
+        innings: nextInnings
+            ? inningsId + 1
+            : inningsId,
+
+        over: nextInnings
+            ? 1
+            : nextOver,
+
+        acceptingPredictions: !isProcessing,
+
+        buckets: ["0-5", "6-10", "11+"]
+    };
 }
 
 module.exports = {
     getMatch,
     startSimulator,
-    getNextBallInfo
+    simulateBall,
+    getNextBallInfo,
+    getNextOverInfo
 };
+
+function getNextOverInfo() {
+
+    const isCompleted =
+        match.wickets >= 10 ||
+        match.balls >= 120 ||
+        match.runs >= match.target;
+
+    const nextOver =
+        Math.ceil(match.balls / 6) + 1;
+
+    const nextInnings =
+        isCompleted || nextOver > 20;
+
+    return {
+        matchId: match.id,
+
+        innings: nextInnings
+            ? inningsId + 1
+            : inningsId,
+
+        over: nextInnings
+            ? 1
+            : nextOver,
+
+        acceptingPredictions: !isProcessing,
+
+        buckets: ["0-5", "6-10", "11+"]
+    };
+}
+
+function getNextBallInfo() {
+
+    const isCompleted =
+        match.wickets >= 10 ||
+        match.balls >= 120 ||
+        match.runs >= match.target;
+
+    return {
+        matchId: match.id,
+        inningsId: isCompleted
+            ? inningsId + 1
+            : inningsId,
+
+        ballId: eventId + 1,
+
+        acceptingPredictions: !isProcessing
+    };
+}

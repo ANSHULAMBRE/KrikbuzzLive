@@ -69,7 +69,7 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
   });
 
   // Predictions
-  const [nextBall, setNextBall] = useState(null);
+  const [nextOver, setNextOver] = useState(null);
   const [selectedPrediction, setSelectedPrediction] =
     useState("");
 
@@ -102,7 +102,7 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
   const [notification, setNotification] = useState("");
 
   const predictionOptions = [
-    "0", "1", "2", "3", "4", "6", "W"
+    "0-5", "6-10", "11+"
   ];
 
   function mergeMessages(previous, incoming) {
@@ -120,14 +120,14 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
       .slice(-50);
   }
 
-  // Load next ball
-  async function loadNextBall() {
+  // Load next over
+  async function loadNextOver() {
     try {
       const data = await apiRequest(
-        "/api/predictions/next"
+        "/api/matches/demo/predictions/next"
       );
 
-      setNextBall(data);
+      setNextOver(data);
     } catch (error) {
       console.error(error.message);
     }
@@ -137,7 +137,7 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
   async function loadLeaderboard() {
     try {
       const data = await apiRequest(
-        "/api/predictions/leaderboard"
+        "/api/matches/demo/leaderboard"
       );
 
       setLeaderboard(data);
@@ -152,7 +152,7 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
 
     try {
       const data = await apiRequest(
-        "/api/predictions/my",
+        "/api/matches/demo/predictions/my",
         "GET",
         undefined,
         currentToken
@@ -167,7 +167,7 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
   // Load chat history
   async function loadChat() {
     try {
-      const data = await apiRequest("/api/chat");
+      const data = await apiRequest("/api/matches/demo/chat");
 
       setChatMessages(previous =>
         mergeMessages(previous, data)
@@ -244,7 +244,7 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
       setConnected(true);
 
       loadLeaderboard();
-      loadNextBall();
+      loadNextOver();
       loadChat();
 
       const currentToken =
@@ -271,7 +271,7 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
 
   lastBallIdRef.current = Math.max(previousId, latestId);
 
-  loadNextBall();
+  loadNextOver();
 }
 
     function handleBallUpdate(data) {
@@ -287,8 +287,7 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
   );
 
   setMatch(data.match);
-  setSelectedPrediction("");
-  loadNextBall();
+  loadNextOver();
 }
 
     function handleCommentaryUpdate(data) {
@@ -346,13 +345,13 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
 
     socket.connect();
 
-    const nextBallTimer = setInterval(
-      loadNextBall,
+    const nextOverTimer = setInterval(
+      loadNextOver,
       2000
     );
 
     return () => {
-      clearInterval(nextBallTimer);
+      clearInterval(nextOverTimer);
 
       socket.off("connect", handleConnect);
       socket.off("disconnect", handleDisconnect);
@@ -374,6 +373,11 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
       socket.disconnect();
     };
   }, []);
+
+  // Reset selection only when the target over changes.
+  useEffect(() => {
+    setSelectedPrediction("");
+  }, [nextOver?.innings, nextOver?.over]);
 
   // Load user predictions after login
   useEffect(() => {
@@ -517,8 +521,8 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
       return;
     }
 
-    if (!selectedPrediction || !nextBall) {
-      setPredictionMessage("Select an outcome first.");
+    if (!selectedPrediction || !nextOver?.acceptingPredictions) {
+      setPredictionMessage("Select a runs bucket while predictions are open.");
       return;
     }
 
@@ -527,12 +531,12 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
 
     try {
       const data = await apiRequest(
-        "/api/predictions",
+        "/api/matches/demo/predictions",
         "POST",
         {
-          prediction: selectedPrediction,
-          ballId: nextBall.ballId,
-          inningsId: nextBall.inningsId
+          bucket: selectedPrediction,
+          over: nextOver.over,
+          innings: nextOver.innings
         },
         token
       );
@@ -544,11 +548,11 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
       setSelectedPrediction("");
 
       loadPredictions(token);
-      loadNextBall();
+      loadNextOver();
 
     } catch (error) {
       setPredictionMessage(error.message);
-      loadNextBall();
+      loadNextOver();
     } finally {
       setPredictionLoading(false);
     }
@@ -557,9 +561,7 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
   // Send chat message
   async function sendChat(event) {
     event.preventDefault();
-
     if (!requireLogin()) return;
-
     if (!chatInput.trim()) return;
 
     setChatLoading(true);
@@ -567,20 +569,13 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
 
     try {
       const data = await apiRequest(
-        "/api/chat",
+        "/api/matches/demo/chat",
         "POST",
-        {
-          message: chatInput.trim()
-        },
+        { text: chatInput.trim() },
         token
       );
-
-      setChatMessages(previous =>
-        mergeMessages(previous, [data])
-      );
-
+      setChatMessages(previous => mergeMessages(previous, [data]));
       setChatInput("");
-
     } catch (error) {
       setChatError(error.message);
     } finally {
@@ -772,15 +767,15 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
                 {/* Prediction */}
                 <section className="feature-card">
 
-                  <h2>🎯 Predict the Next Ball</h2>
+                  <h2>🎯 Predict the Next Over</h2>
 
                   <p className="muted">
-                    Predict correctly and earn 10 points.
+                    Predict total runs in the next over. Correct: 10 points; adjacent bucket: 3 points; otherwise: 0.
                   </p>
 
-                  {nextBall && (
+                  {nextOver && (
                     <p className="next-ball">
-                      Next Ball #{nextBall.ballId}
+                      Innings {nextOver.innings} · Over {nextOver.over}
                     </p>
                   )}
 
@@ -789,6 +784,8 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
                     {predictionOptions.map(option => (
                       <button
                         key={option}
+                        aria-pressed={selectedPrediction === option}
+                        disabled={!connected || !nextOver?.acceptingPredictions || predictionLoading}
                         className={`prediction-btn ${
                           selectedPrediction === option
                             ? "selected"
@@ -810,7 +807,9 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
                     disabled={
                       predictionLoading ||
                       !connected ||
-                      !nextBall?.acceptingPredictions
+                      !nextOver?.acceptingPredictions ||
+                      !selectedPrediction ||
+                      predictions.some(item => item.innings === nextOver.innings && item.over === nextOver.over)
                     }
                   >
                     {predictionLoading
@@ -818,8 +817,12 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
                       : "Submit Prediction"}
                   </button>
 
+                  {nextOver && predictions.some(item => item.innings === nextOver.innings && item.over === nextOver.over) && (
+                    <p className="muted">You already predicted this over.</p>
+                  )}
+
                   {predictionMessage && (
-                    <p className="feedback">
+                    <p className="feedback" role="status">
                       {predictionMessage}
                     </p>
                   )}
@@ -935,16 +938,16 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
                               key={item._id}
                             >
                               <span>
-                                Ball #{item.ballId}
+                                Innings {item.innings} · Over {item.over}
                               </span>
 
                               <span>
-                                Pick: {item.prediction}
+                                Pick: {item.bucket}
                               </span>
 
                               <span>
                                 Actual:{" "}
-                                {item.actualOutcome ?? "—"}
+                                {item.actualRuns ?? "—"}
                               </span>
 
                               <span
@@ -1294,6 +1297,7 @@ const [recoveryMessage, setRecoveryMessage] = useState("");
 
     </div>
   );
+
 }
 
 export default App;
